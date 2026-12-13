@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>病毒傳播 SIR 模擬</title>
+<meta name="description" content="代理人 SIR 教學模型：疫苗、口罩、社交距離與隔離如何改變疫情曲線。">
+<style>
+:root{--bg:#f2f0f7;--card:#fffefd;--ink:#23202e;--muted:#6d687c;--line:#ddd8ea;--accent:#6c4ab0;--s:#3a7ca5;--i:#d64541;--r:#2e9e6b;--v:#8a7ac0;--radius:16px}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:radial-gradient(900px 420px at 85% -80px,#d9cdf2,transparent),var(--bg);color:var(--ink);line-height:1.55}
+.wrap{max-width:1080px;margin:auto;padding:20px 16px 36px}
+header{padding:22px 4px 14px}h1{margin:0;font-size:clamp(28px,6vw,44px)}.sub{color:var(--muted);max-width:780px;margin:8px 0 0}
+.badge{display:inline-block;background:#e7defa;color:#4c3485;border:1px solid #c9b8ee;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:700}
+.grid{display:grid;gap:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:0 4px 18px rgba(60,40,110,.05)}
+@media(min-width:860px){.cols{grid-template-columns:1.35fr .85fr}}
+h2{font-size:18px;margin:0 0 10px}h3{font-size:15px;margin:14px 0 6px}
+canvas.stage{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:12px;background:#faf8ff}
+canvas.chart{width:100%;height:auto;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;color:var(--muted);margin-top:8px}.dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:4px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}@media(min-width:560px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:#f3effc;border-radius:12px;padding:10px}.stat b{display:block;font-size:22px;line-height:1.2}.stat span{font-size:13px;color:var(--muted)}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 13px;cursor:pointer;font-weight:650}button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+label{font-size:14px;font-weight:650;display:block;margin:11px 0 2px}input[type=range]{width:100%;accent-color:var(--accent)}
+.val{color:var(--accent);font-weight:800;font-variant-numeric:tabular-nums}
+.check{display:flex;gap:8px;align-items:center;font-weight:650;margin:14px 0}.check input{width:20px;height:20px;accent-color:var(--accent)}
+.note{background:#f3effc;border-left:4px solid var(--accent);padding:10px 12px;border-radius:8px;font-size:14px}
+footer{color:var(--muted);font-size:13px;margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+:focus-visible{outline:3px solid #b79ced;outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <span class="badge">教學模型 · 非預測工具</span>
+  <h1>🦠 病毒傳播 SIR 模擬</h1>
+  <p class="sub">每顆點是一個人，在空間中隨機移動：<b>S</b> 易感、<b>I</b> 感染、<b>R</b> 康復（免疫）。調整疫苗覆蓋、口罩、社交距離與隔離，看疫情曲線如何被「壓平」。</p>
+</header>
+
+<div class="grid cols">
+<section class="card" aria-label="模擬畫面">
+  <h2>人群（第 <span id="tickLabel">0</span> 步）</h2>
+  <canvas class="stage" id="stage" width="720" height="504" aria-label="人群移動與感染分布圖"></canvas>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--s)"></i>S 易感</span>
+    <span><i class="dot" style="background:var(--i)"></i>I 感染</span>
+    <span><i class="dot" style="background:var(--r)"></i>R 康復</span>
+    <span><i class="dot" style="background:var(--v)"></i>V 已接種（免疫）</span>
+  </div>
+  <h3>SIR 曲線</h3>
+  <canvas class="chart" id="chart" width="720" height="230" aria-label="S I R 人數隨時間變化圖"></canvas>
+  <div class="legend"><span style="color:var(--s)">— S</span><span style="color:var(--i)">— I</span><span style="color:var(--r)">— R（含 V）</span></div>
+</section>
+
+<section class="card" aria-label="控制與統計">
+  <div class="stats">
+    <div class="stat"><b id="stS" style="color:var(--s)">0</b><span>S 易感</span></div>
+    <div class="stat"><b id="stI" style="color:var(--i)">0</b><span>I 感染</span></div>
+    <div class="stat"><b id="stR" style="color:var(--r)">0</b><span>R 康復</span></div>
+    <div class="stat"><b id="stV" style="color:var(--v)">0</b><span>V 已接種</span></div>
+  </div>
+  <p id="summary" style="font-size:14px;color:var(--muted)"></p>
+
+  <h3>情境預設（套用後重置）</h3>
+  <div class="row" role="group" aria-label="情境預設">
+    <button data-preset="baseline" aria-pressed="true">一般傳播</button>
+    <button data-preset="vaccine" aria-pressed="false">💉 高疫苗覆蓋</button>
+    <button data-preset="mitigation" aria-pressed="false">😷 口罩＋距離＋隔離</button>
+    <button data-preset="none" aria-pressed="false">⚠️ 無介入</button>
+  </div>
+
+  <div id="sliders"></div>
+  <label class="check"><input type="checkbox" id="quarantine"> 隔離感染者（I 幾乎停止移動）</label>
+
+  <label for="speed">播放速度（每幀步數）= <span class="val" id="speedVal"></span></label>
+  <input id="speed" type="range" min="1" max="10" step="1" value="2">
+  <div class="row" style="margin-top:12px">
+    <button id="runBtn" class="primary">▶ 開始</button>
+    <button id="stepBtn">＋1 步</button>
+    <button id="step50Btn">＋50 步</button>
+    <button id="resetBtn">↺ 重置</button>
+  </div>
+  <p id="status" style="font-size:14px;color:var(--muted)"></p>
+</section>
+</div>
+
+<section class="card" style="margin-top:14px">
+  <h2>R₀、峰值與最終規模，怎麼看？</h2>
+  <div class="note">
+    <p style="margin:0 0 8px"><b>R₀（基本再生數）</b>粗估一位感染者在全易感人群中平均傳給幾人。本頁用近似式估計：R₀ ≈（感染半徑內平均鄰居數）×（每次接觸有效感染機率）×（感染期步數），其中口罩降低有效機率、移動速度影響接觸混合；再乘上易感比例得到有效再生數 R<sub>e</sub>。R<sub>e</sub> &gt; 1 疫情擴大，&lt; 1 逐漸熄滅。這只是量級估計，實際值會受空間分布影響。</p>
+    <p style="margin:0 0 8px"><b>壓平曲線：</b>口罩、距離（移動變慢）、隔離與疫苗不一定減少總感染人數，但能降低<b>同時感染峰值</b>，避免醫療系統一次被壓垮；疫苗則直接縮小易感池，覆蓋夠高時疫情根本燒不起來（群體免疫）。</p>
+    <p style="margin:0"><b>簡化之處：</b>隨機移動、均勻混合、感染期固定、康復即終身免疫、無年齡／潛伏期／無症狀差異、無出生死亡與醫療量能回饋。</p>
+  </div>
+</section>
+
+<footer>
+  <p><b>健康免責聲明：</b>本頁為教學模型，<b>不是</b>流行病學預測工具，參數皆為示意，不能用於評估任何真實疾病、疫苗或防疫措施的效果，也不能取代衛生主管機關的指引與專業醫療建議。如有健康疑慮請諮詢醫療專業人員。非營利、僅供教育與資訊用途。</p>
+</footer>
+</div>
+
+<script>
+(function(){
+'use strict';
+var WORLD_W=100,WORLD_H=70;
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+var PARAM_DEFS=[
+ {key:'population',label:'總人口（重置後生效）',min:50,max:500,step:10,fmt:function(v){return v+' 人';}},
+ {key:'initialInfected',label:'初始感染者（重置後生效）',min:1,max:20,step:1,fmt:function(v){return v+' 人';}},
+ {key:'radius',label:'感染半徑',min:0.5,max:5,step:0.1,fmt:function(v){return (+v).toFixed(1);}},
+ {key:'prob',label:'每次接觸感染機率',min:0,max:0.5,step:0.01,fmt:function(v){return Math.round(v*100)+'%';}},
+ {key:'recovery',label:'感染期（步）',min:10,max:200,step:5,fmt:function(v){return v+' 步';}},
+ {key:'vaccination',label:'疫苗覆蓋率（重置後生效）',min:0,max:1,step:0.05,fmt:function(v){return Math.round(v*100)+'%';}},
+ {key:'mask',label:'口罩降低傳播效果',min:0,max:0.9,step:0.05,fmt:function(v){return Math.round(v*100)+'%';}},
+ {key:'moveSpeed',label:'移動速度（越低＝社交距離越嚴）',min:0,max:1.5,step:0.05,fmt:function(v){return (+v).toFixed(2);}}
+];
+var BASE={population:220,initialInfected:3,radius:2.4,prob:0.09,recovery:80,vaccination:0.1,mask:0.2,moveSpeed:0.55,quarantine:false};
+var PRESETS={
+ baseline:{name:'一般傳播',params:Object.assign({},BASE)},
+ vaccine:{name:'高疫苗覆蓋',params:Object.assign({},BASE,{vaccination:0.75,mask:0.3})},
+ mitigation:{name:'口罩＋距離＋隔離',params:Object.assign({},BASE,{vaccination:0.3,mask:0.7,moveSpeed:0.25,quarantine:true})},
+ none:{name:'無介入',params:Object.assign({},BASE,{vaccination:0,mask:0,moveSpeed:0.9,quarantine:false,prob:0.11})}
+};
+var state={tick:0,agents:[],history:[],params:Object.assign({},BASE),preset:'baseline',
+ seed:20261214,rng:mulberry32(20261214),running:false,speed:2,timer:null,
+ peakI:0,peakTick:0,everInfected:0,secondary:0,recoveredCount:0,ended:false};
+function clampParams(p){
+ PARAM_DEFS.forEach(function(d){if(p[d.key]!==undefined)p[d.key]=Math.min(d.max,Math.max(d.min,+p[d.key]));});
+ p.population=Math.round(p.population);p.initialInfected=Math.round(p.initialInfected);p.recovery=Math.round(p.recovery);
+ return p;
+}
+function effectiveProb(p){p=p||state.params;return p.prob*(1-p.mask);}
+function estimateR0(p){
+ p=p||state.params;
+ var density=p.population/(WORLD_W*WORLD_H);
+ var neighbours=Math.PI*p.radius*p.radius*density;
+ var mixing=0.35+Math.min(1.4,p.moveSpeed)/0.55*0.65; // faster movement -> more distinct contacts
+ if(p.quarantine)mixing*=0.45;
+ return neighbours*effectiveProb(p)*p.recovery*mixing*0.85;
+}
+function counts(){
+ var c={S:0,I:0,R:0,V:0,tick:state.tick};
+ state.agents.forEach(function(a){c[a.state]++;});
+ return c;
+}
+function reset(seed){
+ if(seed!==undefined)state.seed=seed;
+ state.rng=mulberry32(state.seed);state.tick=0;state.peakI=0;state.peakTick=0;
+ state.everInfected=0;state.secondary=0;state.recoveredCount=0;state.ended=false;
+ var p=state.params,n=p.population;
+ var nV=Math.min(n-p.initialInfected,Math.round(n*p.vaccination));
+ var order=[];for(var i=0;i<n;i++)order.push(i);
+ for(i=n-1;i>0;i--){var j=Math.floor(state.rng()*(i+1));var t=order[i];order[i]=order[j];order[j]=t;}
+ var infectedSet=new Set(order.slice(0,p.initialInfected));
+ var vaccSet=new Set(order.slice(p.initialInfected,p.initialInfected+nV));
+ state.agents=[];
+ for(i=0;i<n;i++){
+   var st=infectedSet.has(i)?'I':vaccSet.has(i)?'V':'S';
+   var ang=state.rng()*Math.PI*2;
+   state.agents.push({x:state.rng()*WORLD_W,y:state.rng()*WORLD_H,vx:Math.cos(ang),vy:Math.sin(ang),
+     state:st,timer:st==='I'?p.recovery:0,secondary:0});
+   if(st==='I')state.everInfected++;
+ }
+ state.peakI=p.initialInfected;
+ state.history=[counts()];render();return state;
+}
+function setParams(patch,doReset){
+ Object.assign(state.params,patch||{});clampParams(state.params);
+ syncSliders();
+ if(doReset)reset();else render();
+ return state.params;
+}
+function applyPreset(id,seed){
+ var p=PRESETS[id];if(!p)return false;
+ state.preset=id;state.params=Object.assign({},p.params);
+ document.querySelectorAll('[data-preset]').forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-preset')===id?'true':'false');});
+ syncSliders();reset(seed);return true;
+}
+function stepOnce(){
+ var p=state.params;
+ state.tick++;
+ // move (random walk with persistent heading)
+ state.agents.forEach(function(a){
+   var sp=p.moveSpeed*(a.state==='I'&&p.quarantine?0.05:1);
+   var ang=Math.atan2(a.vy,a.vx)+(state.rng()-0.5)*0.9;
+   a.vx=Math.cos(ang);a.vy=Math.sin(ang);
+   a.x+=a.vx*sp;a.y+=a.vy*sp;
+   if(a.x<0){a.x=-a.x;a.vx=Math.abs(a.vx);}if(a.x>WORLD_W){a.x=2*WORLD_W-a.x;a.vx=-Math.abs(a.vx);}
+   if(a.y<0){a.y=-a.y;a.vy=Math.abs(a.vy);}if(a.y>WORLD_H){a.y=2*WORLD_H-a.y;a.vy=-Math.abs(a.vy);}
+   a.x=Math.min(WORLD_W,Math.max(0,a.x));a.y=Math.min(WORLD_H,Math.max(0,a.y));
+ });
+ // infection via spatial hash
+ var cell=Math.max(0.5,p.radius),grid={},r2=p.radius*p.radius,pe=effectiveProb(p);
+ state.agents.forEach(function(a,i){
+   if(a.state!=='I')return;
+   var k=Math.floor(a.x/cell)+','+Math.floor(a.y/cell);
+   (grid[k]=grid[k]||[]).push(i);
+ });
+ var newly=[];
+ state.agents.forEach(function(a){
+   if(a.state!=='S'||pe<=0)return;
+   var cx=Math.floor(a.x/cell),cy=Math.floor(a.y/cell),hit=false,infector=null;
+   for(var dx=-1;dx<=1&&!hit;dx++)for(var dy=-1;dy<=1&&!hit;dy++){
+     var bucket=grid[(cx+dx)+','+(cy+dy)]||[];
+     for(var bi=0;bi<bucket.length;bi++){
+       var b=state.agents[bucket[bi]];
+       var ddx=a.x-b.x,ddy=a.y-b.y;
+       if(ddx*ddx+ddy*ddy<=r2&&state.rng()<pe){hit=true;infector=b;break;}
+     }
+   }
+   if(hit)newly.push({a:a,by:infector});
+ });
+ newly.forEach(function(nw){
+   nw.a.state='I';nw.a.timer=p.recovery;nw.a.secondary=0;
+   if(nw.by){nw.by.secondary++;state.secondary++;}
+   state.everInfected++;
+ });
+ // recovery
+ state.agents.forEach(function(a){
+   if(a.state==='I'&&newly.every(function(nw){return nw.a!==a;})){
+     a.timer--;
+     if(a.timer<=0){a.state='R';state.recoveredCount++;}
+   }
+ });
+ var c=counts();
+ if(c.I>state.peakI){state.peakI=c.I;state.peakTick=state.tick;}
+ if(c.I===0)state.ended=true;
+ state.history.push(c);
+ if(state.history.length>2000)state.history.shift();
+}
+function step(n){n=Math.max(0,Math.floor(n)||0);for(var i=0;i<n;i++)stepOnce();render();return counts();}
+function stats(){
+ var c=counts(),n=state.agents.length||1,r0=estimateR0();
+ return{counts:c,r0:r0,re:r0*c.S/n,peakI:state.peakI,peakTick:state.peakTick,
+   everInfected:state.everInfected,attackRate:state.everInfected/n,
+   meanSecondary:state.recoveredCount?state.secondary/Math.max(1,state.recoveredCount):0,
+   ended:state.ended,effectiveProb:effectiveProb()};
+}
+/* ---------- rendering ---------- */
+var $=function(id){return document.getElementById(id);};
+var ctxCache={};function getCtx(id){if(!(id in ctxCache)){var cv=$(id);try{ctxCache[id]=cv&&cv.getContext?cv.getContext('2d'):null;}catch(e){ctxCache[id]=null;}}return ctxCache[id];}
+var COLORS={S:'#3a7ca5',I:'#d64541',R:'#2e9e6b',V:'#8a7ac0'};
+function draw(){
+ var cv=$('stage'),ctx=getCtx('stage');
+ if(ctx){
+   ctx.clearRect(0,0,cv.width,cv.height);
+   var sx=cv.width/WORLD_W,sy=cv.height/WORLD_H;
+   if(state.params.radius>0){
+     ctx.fillStyle='rgba(214,69,65,0.07)';
+     state.agents.forEach(function(a){if(a.state==='I'){ctx.beginPath();ctx.arc(a.x*sx,a.y*sy,state.params.radius*sx,0,7);ctx.fill();}});
+   }
+   ['V','R','S','I'].forEach(function(st){
+     ctx.fillStyle=COLORS[st];
+     state.agents.forEach(function(a){if(a.state===st){ctx.beginPath();ctx.arc(a.x*sx,a.y*sy,st==='I'?4:3.2,0,7);ctx.fill();}});
+   });
+ }
+ var ch=$('chart'),c2=getCtx('chart');
+ if(c2){
+   var Wd=ch.width,Hd=ch.height,pad=40,h=state.history,n=state.agents.length||1;
+   c2.clearRect(0,0,Wd,Hd);
+   c2.strokeStyle='#ddd8ea';c2.beginPath();c2.moveTo(pad,8);c2.lineTo(pad,Hd-24);c2.lineTo(Wd-8,Hd-24);c2.stroke();
+   function series(get,color){
+     if(h.length<2)return;
+     c2.beginPath();c2.strokeStyle=color;c2.lineWidth=2.2;
+     h.forEach(function(pt,i){
+       var x=pad+(Wd-pad-10)*i/(h.length-1),y=8+(Hd-36)*(1-get(pt)/n);
+       if(i===0)c2.moveTo(x,y);else c2.lineTo(x,y);
+     });c2.stroke();
+   }
+   series(function(p){return p.S;},COLORS.S);
+   series(function(p){return p.I;},COLORS.I);
+   series(function(p){return p.R+p.V;},COLORS.R);
+   c2.fillStyle='#6d687c';c2.font='12px system-ui';
+   c2.fillText(String(n),6,18);c2.fillText('第 '+state.tick+' 步',Wd-76,Hd-8);
+ }
+}
+function render(){
+ var s=stats(),c=s.counts;
+ $('stS').textContent=c.S;$('stI').textContent=c.I;$('stR').textContent=c.R;$('stV').textContent=c.V;
+ $('tickLabel').textContent=state.tick;$('speedVal').textContent=state.speed;
+ $('quarantine').checked=!!state.params.quarantine;
+ $('summary').textContent='估計 R₀ ≈ '+s.r0.toFixed(2)+' · 有效 Rₑ ≈ '+s.re.toFixed(2)
+   +' · 感染峰值 '+s.peakI+' 人（第 '+s.peakTick+' 步）'
+   +' · 累計感染 '+s.everInfected+' 人（侵襲率 '+Math.round(s.attackRate*100)+'%）'
+   +(state.recoveredCount?' · 已康復者平均傳播 '+s.meanSecondary.toFixed(2)+' 人':'');
+ $('status').textContent=state.ended
+   ?'疫情結束：最終規模 '+s.everInfected+' / '+state.agents.length+' 人曾感染。重置或換情境比較。'
+   :s.re>1?'Rₑ > 1：感染正在擴大，觀察 I 曲線峰值。':'Rₑ ≤ 1：傳播趨緩，疫情有望熄滅。';
+ $('runBtn').textContent=state.running?'⏸ 暫停':'▶ 開始';
+ draw();
+}
+function setRunning(on){
+ state.running=!!on;
+ if(state.timer){clearInterval(state.timer);state.timer=null;}
+ if(state.running)state.timer=setInterval(function(){step(state.speed);},70);
+ render();return state.running;
+}
+/* ---------- wiring ---------- */
+var slidersEl=$('sliders');
+slidersEl.innerHTML=PARAM_DEFS.map(function(d){
+ return '<label for="param-'+d.key+'">'+d.label+' = <span class="val" id="val-'+d.key+'"></span></label>'
+  +'<input id="param-'+d.key+'" type="range" min="'+d.min+'" max="'+d.max+'" step="'+d.step+'">';
+}).join('');
+function syncSliders(){
+ PARAM_DEFS.forEach(function(d){
+   var el=$('param-'+d.key);if(el)el.value=state.params[d.key];
+   var v=$('val-'+d.key);if(v)v.textContent=d.fmt(state.params[d.key]);
+ });
+ var q=$('quarantine');if(q)q.checked=!!state.params.quarantine;
+}
+var RESET_KEYS={population:1,initialInfected:1,vaccination:1};
+PARAM_DEFS.forEach(function(d){
+ $('param-'+d.key).addEventListener('input',function(){
+   var patch={};patch[d.key]=+this.value;
+   setParams(patch,!!RESET_KEYS[d.key]);
+ });
+});
+$('quarantine').addEventListener('change',function(){setParams({quarantine:this.checked});});
+document.querySelectorAll('[data-preset]').forEach(function(b){
+ b.addEventListener('click',function(){setRunning(false);applyPreset(b.getAttribute('data-preset'));});
+});
+$('speed').addEventListener('input',function(){state.speed=+$('speed').value;render();});
+$('runBtn').addEventListener('click',function(){setRunning(!state.running);});
+$('stepBtn').addEventListener('click',function(){step(1);});
+$('step50Btn').addEventListener('click',function(){step(50);});
+$('resetBtn').addEventListener('click',function(){setRunning(false);reset();});
+applyPreset('baseline');syncSliders();render();
+window.__app={state:state,presets:PRESETS,paramDefs:PARAM_DEFS,WORLD_W:WORLD_W,WORLD_H:WORLD_H,
+ counts:counts,stats:stats,step:step,reset:reset,applyPreset:applyPreset,setParams:setParams,
+ estimateR0:estimateR0,effectiveProb:effectiveProb,setRunning:setRunning,render:render};
+})();
+</script>
+</body>
+</html>
